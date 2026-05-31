@@ -3,20 +3,22 @@ using RailwayConformityApp.Enums;
 using RailwayConformityApp.Data;
 using System;
 using System.Windows.Forms;
+using System.Collections.Generic;
 
 namespace RailwayConformityApp
 {
     public partial class Form1 : Form
-
     {
-        private RailwayConformityApp.Data.TrackElementRepository _repoElements = new RailwayConformityApp.Data.TrackElementRepository();
         private Data.MeasurementRepository _repoMeasurements = new Data.MeasurementRepository();
         private TrackElementRepository _repo = new TrackElementRepository();
+
+        private readonly Color ColAccent = Color.FromArgb(30, 144, 255);
+        private readonly Color ColNavy = Color.FromArgb(28, 57, 94);
+        private readonly Color ColSubText = Color.FromArgb(110, 130, 160);
 
         public Form1()
         {
             InitializeComponent();
-            StilizeazaInterfata();
 
             txtLevel.KeyPress += ValidareCifre_KeyPress;
             txtArrow.KeyPress += ValidareCifre_KeyPress;
@@ -26,6 +28,7 @@ namespace RailwayConformityApp
             dgvElements.RowPostPaint += dgvElements_RowPostPaint;
 
             cmbType.DataSource = Enum.GetValues(typeof(ElementType));
+
             RefreshGrid();
             ApplyPermissions();
         }
@@ -34,10 +37,8 @@ namespace RailwayConformityApp
         {
             var user = Session.CurrentUser;
             if (user == null) return;
-            string helpText = "";
 
-            panel1.BackColor = Color.FromArgb(44, 62, 80);
-            label8.ForeColor = Color.White;
+            string helpText = "";
 
             pnlElementInfo.Visible = true;
             pnlMeasurementInfo.Visible = true;
@@ -45,12 +46,13 @@ namespace RailwayConformityApp
             btnAddMeasurement.Visible = true;
             btnDelete.Visible = true;
 
+            UpdateSidebarUserLabel(user);
+
             switch (user.Role)
             {
                 case UserRole.Worker:
                     helpText = "MOD VIZUALIZARE:\n• Poți genera rapoarte PDF.\n• Nu poți adăuga sau șterge date.";
-                    this.Text = $"Railway App - Vizualizare & Raportare ({user.Username})";
-
+                    this.Text = $"Railway CS  —  Vizualizare ({user.Username})";
                     pnlElementInfo.Visible = false;
                     pnlMeasurementInfo.Visible = false;
                     btnAddElement.Visible = false;
@@ -59,35 +61,67 @@ namespace RailwayConformityApp
                     break;
 
                 case UserRole.Engineer:
-                    helpText = "MOD TEHNIC:\n• Poți adăuga elemente noi și măsurători.\n• Ștergerea elementelor este restricționată.";
-                    this.Text = $"Railway App - Editare & Măsurători ({user.Username})";
-
+                    helpText = "MOD TEHNIC:\n• Poți adăuga elemente și măsurători.\n• Ștergerea este restricționată.";
+                    this.Text = $"Railway CS  —  Editare ({user.Username})";
                     btnDelete.Visible = false;
                     break;
 
                 case UserRole.Administrator:
-                    helpText = "MOD ADMIN:\n• Acces complet la toate funcțiile sistemului.\n• Poți șterge înregistrări din baza de date.";
-                    this.Text = $"Railway App - Administrare Completă ({user.Username})";
+                    helpText = "MOD ADMIN:\n• Acces complet la toate funcțiile.\n• Poți șterge înregistrări.";
+                    this.Text = $"Railway CS  —  Administrator ({user.Username})";
                     break;
             }
 
             toolTip1.SetToolTip(lblHelp, helpText);
-            toolTip1.ToolTipTitle = $"Permisiuni {user.Role}";
+            toolTip1.ToolTipTitle = $"Permisiuni — {user.Role}";
             toolTip1.ToolTipIcon = ToolTipIcon.Info;
         }
 
-        private void SetVisibilityGroupElement(bool visible)
+        private void UpdateSidebarUserLabel(Models.User user)
         {
-            label1.Visible = txtName.Visible = visible;
-            label2.Visible = cmbType.Visible = visible;
-            label3.Visible = txtPosition.Visible = visible;
+            foreach (Control c in pnlSidebar.Controls)
+            {
+                if (c.Name == "lblUserInfo")
+                {
+                    c.Text = $"👤  {user.Username}  [{user.Role}]";
+                    c.ForeColor = ColAccent;
+                    c.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+                    break;
+                }
+            }
         }
 
-        private void SetVisibilityGroupMeasurement(bool visible)
+        // ── GRID ──
+
+        private void RefreshGrid()
         {
-            label4.Visible = txtGauge.Visible = visible;
-            label5.Visible = txtLevel.Visible = visible;
-            label6.Visible = txtArrow.Visible = visible;
+            dgvElements.DataSource = null;
+            dgvElements.DataSource = _repo.GetAll();
+            if (dgvElements.Columns["Id"] != null)
+                dgvElements.Columns["Id"].Visible = false;
+        }
+
+        private void dgvElements_RowPostPaint(object sender, DataGridViewRowPostPaintEventArgs e)
+        {
+            string rowNumber = (e.RowIndex + 1).ToString();
+            var fmt = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center
+            };
+            var bounds = new Rectangle(
+                e.RowBounds.Left, e.RowBounds.Top,
+                dgvElements.RowHeadersWidth, e.RowBounds.Height);
+
+            e.Graphics.DrawString(rowNumber, this.Font,
+                new SolidBrush(Color.FromArgb(160, 190, 230)), bounds, fmt);
+        }
+
+        // ── BUTOANE ──
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            RefreshGrid();
         }
 
         private void btnAddElement_Click(object sender, EventArgs e)
@@ -96,7 +130,8 @@ namespace RailwayConformityApp
             {
                 if (string.IsNullOrWhiteSpace(txtName.Text) || string.IsNullOrWhiteSpace(txtPosition.Text))
                 {
-                    MessageBox.Show("Te rugăm să completezi toate câmpurile!");
+                    MessageBox.Show("Te rugăm să completezi toate câmpurile!",
+                        "Câmpuri lipsă", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
@@ -110,49 +145,30 @@ namespace RailwayConformityApp
                 };
 
                 _repo.Save(newElement);
-
-                MessageBox.Show($"Elementul '{newElement.Name}' a fost salvat cu succes în bază!");
+                MessageBox.Show($"Elementul '{newElement.Name}' a fost salvat cu succes!",
+                    "Succes", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                 RefreshGrid();
-                ClearInputs();
+                ClearElementInputs();
             }
             catch (FormatException)
             {
-                MessageBox.Show("Te rugăm să introduci o valoare numerică validă pentru Poziție (ex: 120.5)");
+                MessageBox.Show("Introduceți o valoare numerică validă pentru Kilometraj (ex: 120.5)",
+                    "Format invalid", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Eroare la salvare: " + ex.Message);
+                MessageBox.Show("Eroare la salvare: " + ex.Message,
+                    "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
-
-        private void RefreshGrid()
-        {
-            dgvElements.DataSource = null;
-            dgvElements.DataSource = _repo.GetAll();
-
-            if (dgvElements.Columns["Id"] != null) dgvElements.Columns["Id"].Visible = false;
-        }
-        private void ClearInputFields()
-        {
-            txtGauge.Clear();
-            txtLevel.Clear();
-            txtArrow.Clear();
-        }
-
-        private void ClearInputs()
-        {
-            txtName.Clear();
-            txtPosition.Clear();
-            txtName.Focus();
-        }
-
 
         private void btnAddMeasurement_Click(object sender, EventArgs e)
         {
             if (dgvElements.SelectedRows.Count == 0)
             {
-                MessageBox.Show("Te rog să selectezi mai întâi un element de cale din listă!");
+                MessageBox.Show("Selectează mai întâi un element din listă!",
+                    "Selecție necesară", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -171,185 +187,98 @@ namespace RailwayConformityApp
                 };
 
                 _repoMeasurements.Save(newMeasurement);
+                MessageBox.Show("Măsurătoarea a fost salvată cu succes!",
+                    "Succes", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
-                MessageBox.Show("Măsurătoarea a fost salvată cu succes!");
-
-                ClearInputFields();
+                ClearMeasurementInputs();
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Eroare la introducerea datelor: " + ex.Message);
-            }
-        }
-        private void button2_Click_1(object sender, EventArgs e)
-        {
-            if (dgvElements.SelectedRows.Count > 0)
-            {
-                try
-                {
-                    var reportData = new Dictionary<TrackElement, List<Measurement>>();
-                    var measRepo = new RailwayConformityApp.Data.MeasurementRepository();
-
-                    foreach (DataGridViewRow row in dgvElements.SelectedRows)
-                    {
-
-                        if (row.DataBoundItem is TrackElement selectedElement)
-                        {
-                            var measurements = measRepo.GetByElementId(selectedElement.Id);
-
-                            reportData.Add(selectedElement, measurements);
-                        }
-                    }
-
-                    if (reportData.Count == 0)
-                    {
-                        MessageBox.Show("Nu s-au putut recupera datele pentru elementele selectate.", "Atenție", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-
-                    var reportService = new RailwayConformityApp.Services.ReportGenerator();
-                    reportService.GenerateBatchPdfReport(reportData);
-
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"A apărut o eroare la generarea raportului colectiv: {ex.Message}", "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-            }
-            else
-            {
-                MessageBox.Show("Vă rugăm să selectați cel puțin un element din tabel pentru a genera raportul!", "Selecție necesară", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-        }
-
-        private void button1_Click(object sender, EventArgs e)
-        {
-            var listaElemente = _repoElements.GetAll();
-            dgvElements.DataSource = listaElemente;
-        }
-
-        private void txtName_TextChanged(object sender, EventArgs e)
-        {
-
-        }
-
-        private void label3_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void label4_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void label5_Click(object sender, EventArgs e)
-        {
-
-        }
-        private void ValidareCifre_KeyPress(object sender, KeyPressEventArgs e)
-        {
-            if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
-            {
-                e.Handled = true;
-
-                MessageBox.Show("Te rog introdu doar cifre (caractere numerice)!",
-                                "Input Neconform",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Warning);
+                MessageBox.Show("Eroare la introducerea datelor: " + ex.Message,
+                    "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
         private void btnDelete_Click(object sender, EventArgs e)
         {
-            if (dgvElements.SelectedRows.Count > 0)
+            if (dgvElements.SelectedRows.Count == 0)
             {
-                var selectedElement = (TrackElement)dgvElements.SelectedRows[0].DataBoundItem;
-
-                var confirmare = MessageBox.Show(
-                    $"Ești sigur că vrei să ștergi elementul '{selectedElement.Name}'?",
-                    "Confirmare Ștergere",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question);
-
-                if (confirmare == DialogResult.Yes)
-                {
-                    try
-                    {
-                        _repo.Delete(selectedElement.Id);
-
-                        MessageBox.Show("Elementul a fost șters cu succes!");
-                        RefreshGrid();
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show("Eroare la ștergere: " + ex.Message);
-                    }
-                }
+                MessageBox.Show("Selectează mai întâi un element din tabel.",
+                    "Selecție necesară", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
-            else
+
+            var selectedElement = (TrackElement)dgvElements.SelectedRows[0].DataBoundItem;
+            var confirmare = MessageBox.Show(
+                $"Ești sigur că vrei să ștergi '{selectedElement.Name}'?",
+                "Confirmare Ștergere",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+
+            if (confirmare == DialogResult.Yes)
             {
-                MessageBox.Show("Te rog să selectezi mai întâi un element din tabel (click pe marginea din stânga a rândului).");
+                try
+                {
+                    _repo.Delete(selectedElement.Id);
+                    MessageBox.Show("Elementul a fost șters cu succes!",
+                        "Șters", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    RefreshGrid();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Eroare la ștergere: " + ex.Message,
+                        "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
-        private void dgvElements_RowPostPaint(object sender, DataGridViewRowPostPaintEventArgs e)
+        private void button2_Click_1(object sender, EventArgs e)
         {
-            string rowNumber = (e.RowIndex + 1).ToString();
-
-            var centerFormat = new StringFormat()
+            if (dgvElements.SelectedRows.Count == 0)
             {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center
-            };
+                MessageBox.Show("Selectați cel puțin un element pentru a genera raportul!",
+                    "Selecție necesară", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
-            var headerBounds = new Rectangle(e.RowBounds.Left, e.RowBounds.Top, dgvElements.RowHeadersWidth, e.RowBounds.Height);
-
-            e.Graphics.DrawString(rowNumber, this.Font, SystemBrushes.ControlText, headerBounds, centerFormat);
-        }
-
-        private void StilizeazaInterfata()
-        {
-            dgvElements.BorderStyle = BorderStyle.None;
-            dgvElements.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(238, 239, 249);
-            dgvElements.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            dgvElements.DefaultCellStyle.SelectionBackColor = Color.SteelBlue;
-            dgvElements.DefaultCellStyle.SelectionForeColor = Color.WhiteSmoke;
-            dgvElements.BackgroundColor = Color.White;
-
-            dgvElements.EnableHeadersVisualStyles = false;
-            dgvElements.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            dgvElements.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(44, 62, 80);
-            dgvElements.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-            dgvElements.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10, FontStyle.Bold);
-
-            dgvElements.RowTemplate.Height = 30;
-
-            foreach (Control c in this.Controls)
+            try
             {
-                if (c is Button btn)
+                var reportData = new Dictionary<TrackElement, List<Measurement>>();
+                var measRepo = new Data.MeasurementRepository();
+
+                foreach (DataGridViewRow row in dgvElements.SelectedRows)
                 {
-                    btn.FlatStyle = FlatStyle.Flat;
-                    btn.FlatAppearance.BorderSize = 0;
-                    btn.Cursor = Cursors.Hand;
+                    if (row.DataBoundItem is TrackElement el)
+                        reportData.Add(el, measRepo.GetByElementId(el.Id));
                 }
+
+                if (reportData.Count == 0)
+                {
+                    MessageBox.Show("Nu s-au putut recupera datele pentru elementele selectate.",
+                        "Atenție", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                new Services.ReportGenerator().GenerateBatchPdfReport(reportData);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Eroare la generarea raportului: {ex.Message}",
+                    "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
         private void btnLogout_Click(object sender, EventArgs e)
         {
             Session.CurrentUser = null;
-
             this.Hide();
-            btnLogout.MouseEnter += (s, e) => btnLogout.BackColor = Color.FromArgb(100, 255, 255, 255);
-            btnLogout.MouseLeave += (s, e) => btnLogout.BackColor = Color.Transparent;
 
             using (LoginForm login = new LoginForm())
             {
                 if (login.ShowDialog() == DialogResult.OK)
                 {
                     ApplyPermissions();
-
+                    RefreshGrid();
                     this.Show();
                 }
                 else
@@ -362,12 +291,62 @@ namespace RailwayConformityApp
         private void lblHelp_Click(object sender, EventArgs e)
         {
             var user = Session.CurrentUser;
-            string detalii = $"Utilizator: {user.Username}\n" +
-                             $"Rol: {user.Role}\n" +
-                             $"Acces: {(user.Role == UserRole.Administrator ? "Total" : "Limitat")}\n\n" +
-                             "Dacă ai nevoie de drepturi suplimentare, contactează administratorul sistemului.";
+            string detalii =
+                $"Utilizator: {user.Username}\n" +
+                $"Rol: {user.Role}\n" +
+                $"Acces: {(user.Role == UserRole.Administrator ? "Total" : "Limitat")}\n\n" +
+                "Pentru drepturi suplimentare, contactează administratorul.";
 
-            MessageBox.Show(detalii, "Informații Cont", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(detalii, "Informații Cont",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
+
+        // ── UTILITĂȚI ──
+
+        private void ClearElementInputs()
+        {
+            txtName.Clear();
+            txtPosition.Clear();
+            txtName.Focus();
+        }
+
+        private void ClearMeasurementInputs()
+        {
+            txtGauge.Clear();
+            txtLevel.Clear();
+            txtArrow.Clear();
+        }
+
+        private void ValidareCifre_KeyPress(object sender, KeyPressEventArgs e)
+        {
+            if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)
+                && e.KeyChar != '.' && e.KeyChar != '-')
+            {
+                e.Handled = true;
+                MessageBox.Show("Introdu doar valori numerice (ex: -2.5)",
+                    "Input Neconform", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (e.CloseReason == CloseReason.UserClosing)
+            {
+                var rezultat = MessageBox.Show(
+                    "Ești sigur că vrei să închizi aplicația?",
+                    "Confirmare ieșire",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (rezultat == DialogResult.No)
+                    e.Cancel = true;
+            }
+        }
+
+        private void txtName_TextChanged(object sender, EventArgs e) { }
+        private void label3_Click(object sender, EventArgs e) { }
+        private void label4_Click(object sender, EventArgs e) { }
+        private void label5_Click(object sender, EventArgs e) { }
     }
 }
